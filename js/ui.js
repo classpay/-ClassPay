@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, parseISO, toISO } from './lib.js?v=3'
+import { html, useState, useEffect, useRef, parseISO, toISO } from './lib.js?v=4'
 
 // Iconos Lucide (24x24, trazo) en línea: sin dependencias externas.
 const P = {
@@ -43,9 +43,9 @@ export function Modal({ open, onClose, title, wide, children }) {
   const [mounted, closing] = useMounted(open)
   useEffect(() => { if (!open) return; const k = (e) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [open])
   if (!mounted) return null
-  return html`<div class="fixed inset-0 z-50 grid place-items-center p-4 bg-black/30 backdrop-blur-sm ${closing ? 'a-fadeout' : 'a-fade'}" onMouseDown=${onClose}>
+  return html`<div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/30 backdrop-blur-sm ${closing ? 'a-fadeout' : 'a-fade'}" onMouseDown=${onClose}>
     <div role="dialog" aria-modal="true" aria-label=${title} onMouseDown=${(e) => e.stopPropagation()}
-      class="card w-full ${wide ? 'max-w-xl' : 'max-w-md'} max-h-[92vh] overflow-y-auto p-6 shadow-2xl ${closing ? 'a-popout' : 'a-pop'}">
+      class="card w-full ${wide ? 'sm:max-w-xl' : 'sm:max-w-md'} max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 shadow-2xl rounded-b-none sm:rounded-2xl ${closing ? 'a-popout' : 'a-pop'}">
       <h2 class="text-lg font-semibold tracking-tight mb-5">${title}</h2>${children}
     </div></div>`
 }
@@ -55,9 +55,10 @@ export const Field = ({ label, error, children }) => html`<div>
   ${error && html`<p class="text-xs text-bad mt-1.5 a-fade">${error}</p>`}</div>`
 
 function Popover({ open, cls = '', children }) {
-  const [mounted, closing] = useMounted(open, 150)
+  const [mounted, closing] = useMounted(open, 150), ref = useRef()
+  useEffect(() => { if (open) setTimeout(() => ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 40) }, [open])
   if (!mounted) return null
-  return html`<div class="absolute z-30 mt-2 card shadow-xl p-3 ${cls} ${closing ? 'a-dropout' : 'a-drop'}">${children}</div>`
+  return html`<div ref=${ref} class="relative mt-2 card shadow-lg p-3 w-full ${cls} ${closing ? 'a-dropout' : 'a-drop'}">${children}</div>`
 }
 
 export function Select({ value, onChange, options, invalid }) {
@@ -69,7 +70,7 @@ export function Select({ value, onChange, options, invalid }) {
       ${cur?.icon && html`<${Icon} n=${cur.icon} c="h-4 w-4 text-muted" />`}<span class="flex-1">${cur?.label}</span>
       <${Icon} n="down" c="h-4 w-4 text-muted transition-transform ${open ? 'rotate-180' : ''}" />
     </button>
-    <${Popover} open=${open} cls="left-0 right-0 !p-1.5">
+    <${Popover} open=${open} cls="!p-1.5">
       ${options.map((o) => html`<button key=${o.value} type="button" onClick=${() => { onChange(o.value); setOpen(false) }} class="w-full flex items-center gap-2 px-3 h-10 rounded-lg text-sm hover:bg-ink/5 transition">
         ${o.icon && html`<${Icon} n=${o.icon} c="h-4 w-4 text-muted" />`}<span class="flex-1 text-left">${o.label}</span>${o.value === value && html`<${Icon} n="check" c="h-4 w-4 text-accent" />`}</button>`)}
     <//></div>`
@@ -90,7 +91,7 @@ export function DatePicker({ value, onChange, invalid }) {
       <${Icon} n="cal" c="h-4 w-4 text-muted" />
       <span class=${sel ? '' : 'text-muted'}>${sel ? sel.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Elegir fecha'}</span>
     </button>
-    <${Popover} open=${open} cls="left-0 w-[19rem] max-w-[calc(100vw-3rem)]">
+    <${Popover} open=${open} >
       <div class="flex items-center justify-between mb-2">
         <button type="button" class="icon-btn" aria-label="Mes anterior" onClick=${() => setView(new Date(y, m - 1, 1))}><${Icon} n="left" /></button>
         <span class="text-sm font-medium">${cap(view.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }))}</span>
@@ -108,19 +109,38 @@ export function DatePicker({ value, onChange, invalid }) {
 }
 
 export function TimePicker({ value, onChange, invalid }) {
-  const [open, setOpen] = useState(false), ref = useRef()
+  const [open, setOpen] = useState(false), [text, setText] = useState(value || ''), ref = useRef(), typing = useRef(false)
   useOutside(ref, () => setOpen(false))
+  useEffect(() => { if (!typing.current) setText(value || '') }, [value])
   const [hh, mm] = value ? value.split(':') : ['', '']
-  const set = (a, b) => onChange(`${a || '09'}:${b || '00'}`)
-  const col = (items, cur, pick) => html`<div class="h-48 overflow-y-auto flex-1 flex flex-col gap-0.5 pr-1">
-    ${items.map((i) => html`<button key=${i} type="button" onClick=${() => pick(i)} class="h-9 shrink-0 rounded-lg text-sm transition ${i === cur ? 'bg-ink text-bg font-semibold' : 'hover:bg-ink/5'}">${i}</button>`)}</div>`
+  const pick = (a, b) => { typing.current = false; onChange(`${a || '09'}:${b || '00'}`) }
+  const fmt = (raw, del) => {
+    let d = raw.replace(/\D/g, '')
+    if (d[0] > '2') d = '0' + d // "9" → "09"
+    if (d.length >= 2 && Number(d.slice(0, 2)) > 23) d = '23' + d.slice(2)
+    if (d.length >= 3 && d[2] > '5') d = d.slice(0, 2) + '0' + d.slice(2) // minutos 0-59
+    d = d.slice(0, 4)
+    return d.length > 2 ? d.slice(0, 2) + ':' + d.slice(2) : d.length === 2 && !del ? d + ':' : d
+  }
+  const input = (e) => { typing.current = true; const t = fmt(e.target.value, !!e.inputType?.startsWith('delete')); setText(t); onChange(t.length === 5 ? t : '') }
+  const blur = () => {
+    typing.current = false
+    const d = text.replace(/\D/g, ''); if (!d) return
+    const t = d.slice(0, 2).padStart(2, '0') + ':' + (d.slice(2) + '00').slice(0, 2)
+    setText(t); onChange(t)
+  }
+  const col = (items, cur, f) => html`<div class="h-44 overflow-y-auto flex-1 flex flex-col gap-0.5 pr-1">
+    ${items.map((i) => html`<button key=${i} type="button" onClick=${() => f(i)} class="h-9 shrink-0 rounded-lg text-sm transition ${i === cur ? 'bg-ink text-bg font-semibold' : 'hover:bg-ink/5'}">${i}</button>`)}</div>`
   const p2 = (n) => String(n).padStart(2, '0')
   return html`<div ref=${ref} class="relative">
-    <button type="button" class="field flex items-center gap-2 ${invalid ? 'field-error' : ''}" onClick=${() => setOpen(!open)}>
-      <${Icon} n="clock" c="h-4 w-4 text-muted" /><span class=${value ? '' : 'text-muted'}>${value || 'Elegir hora'}</span></button>
-    <${Popover} open=${open} cls="left-0 w-48"><div class="flex gap-2">
-      ${col(Array.from({ length: 24 }, (_, i) => p2(i)), hh, (v) => set(v, mm))}
-      ${col(Array.from({ length: 12 }, (_, i) => p2(i * 5)), mm, (v) => set(hh, v))}
+    <div class="field flex items-center gap-1 !p-0 !pl-3.5 !pr-1 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${invalid ? 'field-error' : ''}">
+      <input class="flex-1 min-w-0 h-full bg-transparent outline-none text-sm placeholder:text-muted" inputmode="numeric" autocomplete="off" maxlength="5"
+        placeholder="HH:MM" aria-label="Hora" value=${text} onInput=${input} onBlur=${blur} />
+      <button type="button" class="icon-btn !h-8 !w-8" aria-label="Elegir hora" onClick=${() => setOpen(!open)}><${Icon} n="clock" c="h-4 w-4" /></button>
+    </div>
+    <${Popover} open=${open}><div class="flex gap-2">
+      ${col(Array.from({ length: 24 }, (_, i) => p2(i)), hh, (v) => pick(v, mm))}
+      ${col(Array.from({ length: 12 }, (_, i) => p2(i * 5)), mm, (v) => pick(hh, v))}
     </div><//></div>`
 }
 
