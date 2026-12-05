@@ -1,6 +1,6 @@
-import { html, render, useState, useEffect, authStore, themeStore, saveStore, toggleTheme, signOut, retryLast } from './lib.js?v=3'
-import { Icon, Spinner } from './ui.js?v=3'
-import { Login, Classes, ClassDetail, ListDetail } from './pages.js?v=3'
+import { html, render, useState, useEffect, authStore, themeStore, saveStore, toggleTheme, signOut, retryLast } from './lib.js?v=4'
+import { Icon, Spinner } from './ui.js?v=4'
+import { Login, Classes, ClassDetail, ListDetail } from './pages.js?v=4'
 
 function SaveIndicator() {
   const { status, message } = saveStore.use()
