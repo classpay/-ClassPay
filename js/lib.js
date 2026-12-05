@@ -107,30 +107,39 @@ async function paged(path, key, token) {
   return out
 }
 
-// Clases y alumnos de Classroom → Supabase (se conserva el orden original en "position").
+// Clases y alumnos de Classroom → Supabase. El orden original queda en roster_position;
+// los alumnos que salen de la clase se marcan is_active=false (no se borran sus pagos).
 export async function syncClassroom(token, userId) {
   const courses = await paged('/courses?courseStates=ACTIVE&teacherId=me', 'courses', token)
-  if (courses.length) {
-    const { error } = await supabase.from('classes').upsert(
-      courses.map((c) => ({ user_id: userId, google_course_id: c.id, name: c.name, section: c.section || null })), { onConflict: 'user_id,google_course_id' })
+  const { data: have, error: e0 } = await supabase.from('classes').select('id,classroom_id,name').eq('user_id', userId)
+  if (e0) throw e0
+  const byCourse = new Map(have.map((r) => [r.classroom_id, r]))
+  const fresh = courses.filter((c) => !byCourse.has(c.id))
+  if (fresh.length) {
+    const { data, error } = await supabase.from('classes').insert(fresh.map((c) => ({ user_id: userId, classroom_id: c.id, name: c.name }))).select('id,classroom_id,name')
     if (error) throw error
+    data.forEach((r) => byCourse.set(r.classroom_id, r))
   }
-  const { data: rows, error: e2 } = await supabase.from('classes').select('id,google_course_id').eq('user_id', userId)
-  if (e2) throw e2
-  const byCourse = new Map(rows.map((r) => [r.google_course_id, r.id]))
+  for (const c of courses) { const r = byCourse.get(c.id); if (r && r.name !== c.name) await supabase.from('classes').update({ name: c.name }).eq('id', r.id) }
+
   await Promise.all(courses.map(async (c) => {
-    const classId = byCourse.get(c.id); if (!classId) return
+    const cls = byCourse.get(c.id); if (!cls) return
     const roster = await paged(`/courses/${c.id}/students`, 'students', token)
-    if (roster.length) {
-      const { error } = await supabase.from('students').upsert(
-        roster.map((s, i) => ({ user_id: userId, class_id: classId, google_user_id: s.userId, full_name: s.profile?.name?.fullName || 'Sin nombre', position: i })),
-        { onConflict: 'class_id,google_user_id' })
-      if (error) throw error
+    const { data: ex, error } = await supabase.from('students').select('id,classroom_student_id,full_name,roster_position,is_active').eq('class_id', cls.id)
+    if (error) throw error
+    const exMap = new Map(ex.map((s) => [s.classroom_student_id, s])), toInsert = [], seen = new Set()
+    for (let i = 0; i < roster.length; i++) {
+      const s = roster[i], name = s.profile?.name?.fullName || 'Sin nombre', cur = exMap.get(s.userId)
+      seen.add(s.userId)
+      if (!cur) toInsert.push({ user_id: userId, class_id: cls.id, classroom_student_id: s.userId, full_name: name, roster_position: i, is_active: true })
+      else if (cur.full_name !== name || cur.roster_position !== i || !cur.is_active) {
+        const { error } = await supabase.from('students').update({ full_name: name, roster_position: i, is_active: true }).eq('id', cur.id)
+        if (error) throw error
+      }
     }
-    const { data: ex } = await supabase.from('students').select('id,google_user_id').eq('class_id', classId)
-    const keep = new Set(roster.map((s) => s.userId))
-    const gone = (ex || []).filter((s) => !keep.has(s.google_user_id)).map((s) => s.id)
-    if (gone.length) await supabase.from('students').delete().in('id', gone)
+    if (toInsert.length) { const { error } = await supabase.from('students').insert(toInsert); if (error) throw error }
+    const gone = ex.filter((s) => s.is_active && !seen.has(s.classroom_student_id)).map((s) => s.id)
+    if (gone.length) await supabase.from('students').update({ is_active: false }).in('id', gone)
   }))
 }
 
