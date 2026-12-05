@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef, useMemo, useCallback, supabase, run, authStore, connectClassroom, dropToken, syncClassroom, TokenError,
-  signIn, configOk, themeStore, toggleTheme, useRealtime, useDebounced, fdate, eur, parseISO } from './lib.js?v=3'
-import { Icon, Spinner, Modal, Field, Select, DatePicker, TimePicker, EmptyState, ErrorNote } from './ui.js?v=3'
+  signIn, configOk, themeStore, toggleTheme, useRealtime, useDebounced, fdate, eur, parseISO } from './lib.js?v=4'
+import { Icon, Spinner, Modal, Field, Select, DatePicker, TimePicker, EmptyState, ErrorNote } from './ui.js?v=4'
 
 const errText = (e) => e?.message || 'Ha ocurrido un error inesperado'
 
@@ -194,7 +194,7 @@ const Box = ({ checked, tone, label, onClick }) => html`<button role="checkbox" 
   ${checked && html`<span class="text-white a-tick"><${Icon} n=${tone === 'good' ? 'check' : 'x'} c="h-3.5 w-3.5" sw=${3} /></span>`}</button>`
 
 export function ListDetail({ classId, listId }) {
-  const [list, setList] = useState(null), [students, setStudents] = useState([]), [entries, setEntries] = useState({}), [error, setError] = useState(''), [noteFor, setNoteFor] = useState(null)
+  const [list, setList] = useState(null), [students, setStudents] = useState([]), [entries, setEntries] = useState({}), [error, setError] = useState(''), [noteFor, setNoteFor] = useState(null), [pop, setPop] = useState({ open: false, kind: 'paid' })
   const load = useCallback(async () => {
     const l = await supabase.from('payment_lists').select('*').eq('id', listId).maybeSingle()
     if (l.error || !l.data) return setError(l.error?.message || 'La lista no existe o no tienes acceso.')
@@ -229,12 +229,15 @@ export function ListDetail({ classId, listId }) {
   if (error) return html`<${ErrorNote}>${error}<//>`
   if (!list) return html`<div class="grid place-items-center py-24"><${Spinner} c="h-6 w-6" /></div>`
   const ns = students.find((s) => s.id === noteFor)
+  const LABEL = { paid: 'Pagado', pending: 'Pendiente', unpaid: 'No pagado' }
+  const people = students.filter((s) => (entries[s.id]?.status || 'pending') === pop.kind)
   return html`<div class="space-y-6">
     <a href=${'#/clase/' + classId} class="inline-flex items-center gap-1 text-sm text-muted hover:text-ink transition"><${Icon} n="left" />Listas de pagos</a>
     <div><h1 class="text-3xl font-semibold tracking-tight">${list.title}</h1>
       <p class="text-sm text-muted mt-1">${fdate(list.activity_date)} · ${list.activity_time.slice(0, 5)} · ${eur(list.price)} por alumno · límite ${fdate(list.due_date)}</p></div>
-    <div class="grid grid-cols-3 gap-3">${[['Pagado', stats.paid, 'text-good'], ['Pendiente', stats.pending, 'text-ink'], ['No pagado', stats.unpaid, 'text-bad']].map(([l, n, c]) =>
-      html`<div class="card px-4 py-3"><div class="text-xs text-muted">${l}</div><div class="text-2xl font-semibold ${c}">${n}</div></div>`)}</div>
+    <div class="grid grid-cols-3 gap-3">${[['paid', 'Pagado', stats.paid, 'text-good'], ['pending', 'Pendiente', stats.pending, 'text-ink'], ['unpaid', 'No pagado', stats.unpaid, 'text-bad']].map(([k, l, n, c]) =>
+      html`<button key=${k} onClick=${() => setPop({ open: true, kind: k })} class="card px-4 py-3 text-left transition hover:-translate-y-0.5 hover:border-accent/40 active:scale-[.98]">
+        <div class="flex items-center justify-between text-xs text-muted">${l}<${Icon} n="right" c="h-3.5 w-3.5" /></div><div class="text-2xl font-semibold ${c}">${n}</div></button>`)}</div>
     <p class="text-sm text-muted -mt-2">Recaudado: <span class="text-ink font-medium">${eur(stats.paid * list.price)}</span> de ${eur(students.length * list.price)}</p>
     <div class="card overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm">
       <thead><tr class="text-left text-xs text-muted border-b border-line"><th class="font-medium px-4 py-3">Alumno</th><th class="font-medium px-2 py-3 text-center w-14">Notas</th>
@@ -248,6 +251,12 @@ export function ListDetail({ classId, listId }) {
           <td class="px-2 sm:px-4"><div class="flex justify-center"><${Box} checked=${e?.status === 'unpaid'} tone="bad" label="No pagado" onClick=${() => toggle(s.id, 'unpaid')} /></div></td></tr>` })}</tbody>
     </table></div>
     ${students.length === 0 && html`<p class="text-center text-sm text-muted py-12">Esta clase no tiene alumnos sincronizados.</p>`}</div>
+    <${Modal} open=${pop.open} onClose=${() => setPop((p) => ({ ...p, open: false }))} title=${LABEL[pop.kind] + ' · ' + people.length + (people.length === 1 ? ' alumno' : ' alumnos')}>
+      ${people.length === 0 ? html`<p class="text-sm text-muted py-6 text-center">No hay alumnos en este estado.</p>`
+        : html`<ul class="divide-y divide-line max-h-[55dvh] overflow-y-auto -mx-1 px-1">${people.map((s, i) => html`<li key=${s.id} class="flex items-center gap-3 py-2.5 text-sm">
+          <span class="w-6 text-xs text-muted tabular-nums">${i + 1}</span><span class="flex-1 font-medium">${s.full_name}</span>
+          ${entries[s.id]?.note?.trim() && html`<span class="text-accent" title="Tiene notas"><${Icon} n="note" /></span>`}</li>`)}</ul>`}
+      <div class="flex justify-end mt-5"><button class="btn-primary" onClick=${() => setPop((p) => ({ ...p, open: false }))}>Cerrar</button></div><//>
     <${NotesModal} open=${!!noteFor} name=${ns?.full_name || ''} initial=${noteFor ? entries[noteFor]?.note || '' : ''}
       onSave=${(v) => (noteFor ? patch(noteFor, { note: v }) : true)} onClose=${() => setNoteFor(null)} />
   </div>`
