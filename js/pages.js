@@ -25,8 +25,15 @@ export function Classes() {
   const [error, setError] = useState(''), [expired, setExpired] = useState(false), started = useRef(false)
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('classes').select('id,google_course_id,name,section,students(count)').order('name')
-    if (error) setError(error.message); else setClasses(data)
+    let r = await supabase.from('classes').select('id,google_course_id,name,section,students(count)').order('name')
+    if (r.error) { // plan B: sin la relación students(count)
+      const plain = await supabase.from('classes').select('id,google_course_id,name,section').order('name')
+      if (plain.error) { setError('Base de datos: ' + plain.error.message); setClasses((p) => p ?? []); return }
+      const st = await supabase.from('students').select('class_id'), n = {}
+      ;(st.data || []).forEach((x) => { n[x.class_id] = (n[x.class_id] || 0) + 1 })
+      r = { data: plain.data.map((c) => ({ ...c, students: [{ count: n[c.id] || 0 }] })) }
+    }
+    setClasses(r.data)
   }, [])
   const sync = async () => {
     const t = authStore.get().gtoken
