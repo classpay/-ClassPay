@@ -25,15 +25,11 @@ export function Classes() {
   const [error, setError] = useState(''), [expired, setExpired] = useState(false), started = useRef(false)
 
   const load = useCallback(async () => {
-    let r = await supabase.from('classes').select('id,google_course_id,name,section,students(count)').order('name')
-    if (r.error) { // plan B: sin la relación students(count)
-      const plain = await supabase.from('classes').select('id,google_course_id,name,section').order('name')
-      if (plain.error) { setError('Base de datos: ' + plain.error.message); setClasses((p) => p ?? []); return }
-      const st = await supabase.from('students').select('class_id'), n = {}
-      ;(st.data || []).forEach((x) => { n[x.class_id] = (n[x.class_id] || 0) + 1 })
-      r = { data: plain.data.map((c) => ({ ...c, students: [{ count: n[c.id] || 0 }] })) }
-    }
-    setClasses(r.data)
+    const c = await supabase.from('classes').select('id,classroom_id,name').order('name')
+    if (c.error) { setError('Base de datos: ' + c.error.message); setClasses((p) => p ?? []); return }
+    const st = await supabase.from('students').select('class_id').eq('is_active', true), n = {}
+    ;(st.data || []).forEach((x) => { n[x.class_id] = (n[x.class_id] || 0) + 1 })
+    setError(''); setClasses(c.data.map((x) => ({ ...x, students: [{ count: n[x.id] || 0 }] })))
   }, [])
   const sync = async () => {
     const t = authStore.get().gtoken
@@ -89,9 +85,15 @@ export function ClassDetail({ classId }) {
   const load = useCallback(async () => {
     const [c, l] = await Promise.all([
       supabase.from('classes').select('name').eq('id', classId).maybeSingle(),
-      supabase.from('payment_lists').select('*, payment_entries(status)').eq('class_id', classId).order('activity_date', { ascending: false })])
+      supabase.from('payment_lists').select('*').eq('class_id', classId).order('activity_date', { ascending: false })])
     if (l.error) return setError(l.error.message)
-    setName(c.data?.name ?? ''); setLists(l.data)
+    let ent = []
+    if (l.data.length) {
+      const e = await supabase.from('payment_entries').select('payment_list_id,status').in('payment_list_id', l.data.map((x) => x.id))
+      if (e.error) return setError(e.error.message)
+      ent = e.data
+    }
+    setName(c.data?.name ?? ''); setLists(l.data.map((x) => ({ ...x, payment_entries: ent.filter((e) => e.payment_list_id === x.id) })))
   }, [classId])
   useEffect(() => { load() }, [classId])
   const reload = useDebounced(load)
@@ -99,7 +101,7 @@ export function ClassDetail({ classId }) {
 
   const confirmDelete = async () => {
     setDelBusy(true)
-    await run(() => supabase.from('payment_entries').delete().eq('list_id', del.id))
+    await run(() => supabase.from('payment_entries').delete().eq('payment_list_id', del.id))
     const r = await run(() => supabase.from('payment_lists').delete().eq('id', del.id))
     setDelBusy(false)
     if (r.ok) { setLists((p) => p.filter((x) => x.id !== del.id)); setDel(null) }
@@ -153,16 +155,17 @@ function ListModal({ open, onClose, classId, initial, onDone }) {
     if (!f.activity_time) e.activity_time = 'Elige la hora'
     setErr(e); if (Object.keys(e).length) return
     setBusy(true); setFail('')
+    const uid = authStore.get().session?.user.id
     const row = { title: f.title.trim(), due_date: f.due_date, price, transport: f.transport, activity_date: f.activity_date, activity_time: f.activity_time }
     if (initial) {
       const r = await run(() => supabase.from('payment_lists').update(row).eq('id', initial.id))
       if (!r.ok) { setBusy(false); return setFail('No se pudo guardar. Inténtalo de nuevo.') }
     } else {
-      const r = await run(() => supabase.from('payment_lists').insert({ ...row, class_id: classId }).select('id').single())
+      const r = await run(() => supabase.from('payment_lists').insert({ ...row, class_id: classId, user_id: uid }).select('id').single())
       if (!r.ok || !r.data?.id) { setBusy(false); return setFail('No se pudo crear la lista. Inténtalo de nuevo.') }
-      const { data: students } = await supabase.from('students').select('id').eq('class_id', classId)
+      const { data: students } = await supabase.from('students').select('id').eq('class_id', classId).eq('is_active', true)
       if (students?.length) { // un registro de pago por alumno
-        const r2 = await run(() => supabase.from('payment_entries').upsert(students.map((s) => ({ list_id: r.data.id, student_id: s.id })), { onConflict: 'list_id,student_id', ignoreDuplicates: true }))
+        const r2 = await run(() => supabase.from('payment_entries').insert(students.map((s) => ({ user_id: uid, payment_list_id: r.data.id, student_id: s.id }))))
         if (!r2.ok) { setBusy(false); onDone(); return setFail('La lista se creó, pero falló el registro de alumnos. Ábrela para completarlo.') }
       }
     }
@@ -196,19 +199,19 @@ export function ListDetail({ classId, listId }) {
     const l = await supabase.from('payment_lists').select('*').eq('id', listId).maybeSingle()
     if (l.error || !l.data) return setError(l.error?.message || 'La lista no existe o no tienes acceso.')
     const [s, e] = await Promise.all([
-      supabase.from('students').select('id,class_id,full_name,position').eq('class_id', l.data.class_id).order('position'),
-      supabase.from('payment_entries').select('id,list_id,student_id,status,notes').eq('list_id', listId)])
+      supabase.from('students').select('id,class_id,full_name,roster_position').eq('class_id', l.data.class_id).eq('is_active', true).order('roster_position'),
+      supabase.from('payment_entries').select('id,payment_list_id,student_id,status,note').eq('payment_list_id', listId)])
     if (s.error || e.error) return setError((s.error || e.error).message)
     let rows = e.data
     const have = new Set(rows.map((r) => r.student_id)), missing = s.data.filter((x) => !have.has(x.id))
     if (missing.length) { // alumnos nuevos tras sincronizar
-      const ins = await supabase.from('payment_entries').upsert(missing.map((m) => ({ list_id: listId, student_id: m.id })), { onConflict: 'list_id,student_id', ignoreDuplicates: true }).select('id,list_id,student_id,status,notes')
+      const ins = await supabase.from('payment_entries').insert(missing.map((m) => ({ user_id: authStore.get().session?.user.id, payment_list_id: listId, student_id: m.id }))).select('id,payment_list_id,student_id,status,note')
       if (!ins.error && ins.data) rows = [...rows, ...ins.data]
     }
     setList(l.data); setStudents(s.data); setEntries(Object.fromEntries(rows.map((r) => [r.student_id, r])))
   }, [listId])
   useEffect(() => { load() }, [listId])
-  useRealtime('entries-' + listId, [{ table: 'payment_entries', filter: 'list_id=eq.' + listId }, { table: 'payment_lists', filter: 'id=eq.' + listId }, { table: 'students' }], (p) => {
+  useRealtime('entries-' + listId, [{ table: 'payment_entries', filter: 'payment_list_id=eq.' + listId }, { table: 'payment_lists', filter: 'id=eq.' + listId }, { table: 'students' }], (p) => {
     if (p.table === 'payment_entries' && p.new?.student_id) setEntries((c) => ({ ...c, [p.new.student_id]: { ...c[p.new.student_id], ...p.new } }))
     else load()
   })
@@ -236,7 +239,7 @@ export function ListDetail({ classId, listId }) {
     <div class="card overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm">
       <thead><tr class="text-left text-xs text-muted border-b border-line"><th class="font-medium px-4 py-3">Alumno</th><th class="font-medium px-2 py-3 text-center w-14">Notas</th>
         <th class="font-medium px-2 py-3 text-center w-16 sm:w-24">Pagado</th><th class="font-medium px-2 sm:px-4 py-3 text-center w-16 sm:w-24">No pagado</th></tr></thead>
-      <tbody>${students.map((s) => { const e = entries[s.id], has = !!e?.notes?.trim()
+      <tbody>${students.map((s) => { const e = entries[s.id], has = !!e?.note?.trim()
         return html`<tr key=${s.id} class="border-b border-line last:border-0 hover:bg-ink/[.02] transition">
           <td class="px-4 py-2.5 font-medium">${s.full_name}</td>
           <td class="px-2 text-center"><button class="icon-btn mx-auto relative ${has ? '!text-accent' : ''}" aria-label=${'Notas de ' + s.full_name} onClick=${() => setNoteFor(s.id)}>
@@ -245,8 +248,8 @@ export function ListDetail({ classId, listId }) {
           <td class="px-2 sm:px-4"><div class="flex justify-center"><${Box} checked=${e?.status === 'unpaid'} tone="bad" label="No pagado" onClick=${() => toggle(s.id, 'unpaid')} /></div></td></tr>` })}</tbody>
     </table></div>
     ${students.length === 0 && html`<p class="text-center text-sm text-muted py-12">Esta clase no tiene alumnos sincronizados.</p>`}</div>
-    <${NotesModal} open=${!!noteFor} name=${ns?.full_name || ''} initial=${noteFor ? entries[noteFor]?.notes || '' : ''}
-      onSave=${(v) => (noteFor ? patch(noteFor, { notes: v }) : true)} onClose=${() => setNoteFor(null)} />
+    <${NotesModal} open=${!!noteFor} name=${ns?.full_name || ''} initial=${noteFor ? entries[noteFor]?.note || '' : ''}
+      onSave=${(v) => (noteFor ? patch(noteFor, { note: v }) : true)} onClose=${() => setNoteFor(null)} />
   </div>`
 }
 
