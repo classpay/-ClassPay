@@ -1,8 +1,0 @@
--- Esquema REAL de ClassPay (referencia). Las tablas ya existen en tu proyecto.
--- classes(id, user_id, classroom_id, name, created_at)
--- students(id, user_id, class_id, classroom_student_id, full_name, roster_position, is_active, created_at)
--- payment_lists(id, user_id, class_id, title, due_date, price, transport, activity_date, activity_time, created_at, updated_at)
--- payment_entries(id, user_id, payment_list_id, student_id, status, note, updated_at)
--- profiles(id, full_name, avatar_url, created_at)
--- Valores que usa la app: transport = 'bus' | 'walking'; status = 'pending' | 'paid' | 'unpaid'.
--- Realtime: alter publication supabase_realtime add table classes, students, payment_lists, payment_entries;
