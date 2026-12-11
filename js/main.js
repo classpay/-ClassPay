@@ -16,7 +16,7 @@ function Layout({ route, children }) {
   return html`<div class="min-h-screen">
     <header class="sticky top-0 z-20 backdrop-blur-xl bg-bg/80 border-b border-line">
       <div class="mx-auto max-w-5xl h-16 px-4 sm:px-6 flex items-center gap-3">
-        <a href="#/" class="flex items-center gap-2.5 mr-auto"><img src="public/logo-web.png" alt="" class="h-10 w-auto" /><span class="font-semibold tracking-tight text-lg">ClassPay</span></a>
+        <a href="#/" class="flex items-center gap-2.5 mr-auto"><img src="public/logo-web-sm.png" alt="" class="h-12 w-auto" /><span class="font-semibold tracking-tight text-lg">ClassPay</span></a>
         <${SaveIndicator} />
         <button class="icon-btn" onClick=${toggleTheme} aria-label="Cambiar tema"><span key=${dark} class="a-rot"><${Icon} n=${dark ? 'moon' : 'sun'} c="h-[18px] w-[18px]" /></span></button>
         <button class="icon-btn" onClick=${signOut} aria-label="Cerrar sesión"><${Icon} n="logout" c="h-[18px] w-[18px]" /></button>
