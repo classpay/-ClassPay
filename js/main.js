@@ -1,5 +1,5 @@
 import { html, render, useState, useEffect, authStore, themeStore, saveStore, toggleTheme, signOut, retryLast } from './lib.js?v=5'
-import { Icon, Spinner } from './ui.js?v=5'
+import { Icon, Spinner, Modal } from './ui.js?v=5'
 import { Login, Classes, ClassDetail, ListDetail } from './pages.js?v=5'
 import { AdminGate, ADMIN_EMAIL } from './admin.js?v=5'
 
@@ -12,16 +12,21 @@ function SaveIndicator() {
 }
 
 function Layout({ route, children }) {
-  const dark = themeStore.use().dark
+  const dark = themeStore.use().dark, [out, setOut] = useState(false), [busy, setBusy] = useState(false)
+  const logout = async () => { setBusy(true); await signOut(); authStore.set({ session: null }); location.hash = '#/' } // vuelve a la pantalla de inicio de sesión
   return html`<div class="min-h-screen">
     <header class="sticky top-0 z-20 backdrop-blur-xl bg-bg/80 border-b border-line">
       <div class="mx-auto max-w-5xl h-16 px-4 sm:px-6 flex items-center gap-3">
         <a href="#/" class="flex items-center gap-2.5 mr-auto"><img src="public/logo-web-sm.png" alt="" class="h-12 w-auto" /><span class="font-semibold tracking-tight text-lg">ClassPay</span></a>
         <${SaveIndicator} />
         <button class="icon-btn" onClick=${toggleTheme} aria-label="Cambiar tema"><span key=${dark} class="a-rot"><${Icon} n=${dark ? 'moon' : 'sun'} c="h-[18px] w-[18px]" /></span></button>
-        <button class="icon-btn" onClick=${signOut} aria-label="Cerrar sesión"><${Icon} n="logout" c="h-[18px] w-[18px]" /></button>
+        <button class="icon-btn" onClick=${() => setOut(true)} aria-label="Cerrar sesión"><${Icon} n="logout" c="h-[18px] w-[18px]" /></button>
       </div></header>
-    <main key=${route} class="mx-auto max-w-5xl px-4 sm:px-6 py-8 a-up">${children}</main></div>`
+    <main key=${route} class="mx-auto max-w-5xl px-4 sm:px-6 py-8 a-up">${children}</main>
+    <${Modal} open=${out} onClose=${() => !busy && setOut(false)} title="Cerrar sesión"
+      footer=${html`<div class="flex justify-end gap-2"><button class="btn-ghost" onClick=${() => setOut(false)} disabled=${busy}>Cancelar</button>
+        <button class="btn-primary" onClick=${logout} disabled=${busy}>${busy && html`<${Spinner} c="h-4 w-4" />`}Cerrar sesión</button></div>`}>
+      <p class="text-sm text-muted">¿Seguro que quieres cerrar sesión?</p><//></div>`
 }
 
 function App() {
