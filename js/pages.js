@@ -10,8 +10,9 @@ export function Login() {
   return html`<div class="min-h-screen grid place-items-center px-6">
     <button class="icon-btn fixed top-4 right-4" onClick=${toggleTheme} aria-label="Cambiar tema"><${Icon} n=${dark ? 'moon' : 'sun'} c="h-[18px] w-[18px]" /></button>
     <div class="flex flex-col items-center text-center max-w-sm a-up">
-      <img src="public/logo-web.png" alt="ClassPay" class="h-44 w-auto logo-chip" />
-      <p class="text-muted mt-6">Controla los pagos de excursiones y actividades de tus clases, directamente desde Google Classroom.</p>
+      <img src="public/logo-web.png" alt="" class="h-44 w-auto" />
+      <h1 class="text-4xl font-semibold tracking-tight mt-5">ClassPay</h1>
+      <p class="text-muted mt-3">Controla los pagos de excursiones y actividades de tus clases, directamente desde Google Classroom.</p>
       <button class="btn-primary mt-8 h-12 px-6 w-full" disabled=${busy || !configOk} onClick=${() => { setBusy(true); signIn().catch(() => setBusy(false)) }}>
         ${busy ? html`<${Spinner} c="h-4 w-4" />` : html`<${Icon} n="login" />`}Continuar con Google</button>
       ${!configOk && html`<p class="text-xs text-bad mt-3">La URL de Supabase en config.js no es válida. Cópiala desde Supabase → Project Settings → API.</p>`}
